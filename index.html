@@ -1,0 +1,1146 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gestor V35 - PJ (Final)</title>
+    
+    <!-- Bibliotecas -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet">
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+    
+    <!-- FIREBASE (Versão Compat 9.6.1) -->
+    <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-firestore-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-auth-compat.js"></script>
+
+    <!-- Utilitários -->
+    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jquery.mask/1.14.16/jquery.mask.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #F8FAFC; }
+        .chart-container { position: relative; width: 100%; height: 300px; }
+        .tab-btn.active { border-bottom: 3px solid #2563EB; color: #2563EB; font-weight: 700; }
+        .tab-btn { color: #64748B; padding-bottom: 0.5rem; transition: all 0.2s; border-bottom: 3px solid transparent; }
+        .modal { transition: opacity 0.2s ease; }
+        body.modal-active { overflow: hidden; }
+        .fade-in { animation: fadeIn 0.3s ease-in-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+        
+        #toast-container { position: fixed; top: 20px; right: 20px; z-index: 100; display: flex; flex-direction: column; gap: 10px; }
+        .toast { background: white; border-left: 4px solid #10B981; padding: 15px 20px; border-radius: 8px; box-shadow: 0 10px 15px -3px rgba(0,0,0,0.1); display: flex; align-items: center; gap: 10px; animation: slideIn 0.3s ease-out; font-weight: 600; font-size: 0.9rem; }
+        .toast.error { border-left-color: #EF4444; }
+        
+        #loading-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(255,255,255,0.95); z-index: 9999; display: flex; justify-content: center; align-items: center; flex-direction: column; gap: 15px; }
+        #loading-overlay.hidden { display: none !important; }
+        .spinner { border: 4px solid #f3f3f3; border-top: 4px solid #3498db; border-radius: 50%; width: 50px; height: 50px; animation: spin 1s linear infinite; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    </style>
+</head>
+<body class="text-slate-800 h-screen flex flex-col">
+
+    <div id="toast-container"></div>
+    <div id="loading-overlay">
+        <div class="spinner"></div>
+        <p id="loading-text" class="text-slate-500 font-bold animate-pulse">Carregando...</p>
+        <button onclick="forceLocalMode()" id="force-unlock-btn" class="mt-4 bg-red-100 text-red-600 px-4 py-2 rounded-full text-xs font-bold hover:bg-red-200 transition hidden">Usar Modo Offline</button>
+    </div>
+
+    <!-- LOGIN -->
+    <div id="auth-screen" class="flex-grow flex items-center justify-center bg-slate-900 p-4 relative overflow-hidden hidden">
+        <div class="absolute top-6 right-6">
+            <button onclick="openCloudConfig()" class="bg-white/10 hover:bg-white/20 text-white px-4 py-2 rounded-full backdrop-blur-sm flex items-center gap-2 transition border border-white/20"><i class="ph ph-cloud-gear text-xl"></i> Configurar Nuvem</button>
+        </div>
+        <div id="login-card" class="bg-white w-full max-w-md rounded-2xl shadow-2xl overflow-hidden fade-in z-10 hidden">
+            <div class="bg-blue-600 p-6 text-center relative">
+                <div id="cloud-indicator" class="absolute top-4 right-4 bg-white/20 p-1.5 rounded-full text-white hidden" title="Conectado"><i class="ph ph-cloud-check text-lg"></i></div>
+                <h1 class="text-2xl font-bold text-white" id="loginTitle">Login</h1><p class="text-blue-100 text-sm" id="loginSubtitle">Local</p>
+            </div>
+            <div class="p-8">
+                <div id="localLoginArea">
+                    <div class="mb-4"><label class="block text-xs font-bold text-gray-500 uppercase mb-2">Perfil</label><select id="userSelect" class="w-full border-2 border-gray-200 p-3 rounded-xl font-bold text-gray-700 bg-white outline-none"></select></div>
+                    <form id="loginFormLocal" class="space-y-4"><input type="password" id="loginPassLocal" class="w-full border p-3 rounded-lg text-center tracking-widest text-lg outline-none focus:ring-2 focus:ring-blue-500" placeholder="Senha" required><button type="submit" class="w-full bg-slate-900 text-white font-bold py-3 rounded-xl hover:bg-slate-800 transition shadow-lg">Entrar</button></form>
+                    <div class="mt-6 flex justify-between items-center text-sm"><button type="button" onclick="showRecovery()" class="text-slate-500 hover:text-blue-600 underline">Recuperar</button><button type="button" onclick="showRegister()" class="text-blue-600 font-bold hover:underline">+ Novo Perfil</button></div>
+                    <div class="mt-8 pt-4 border-t text-center"><button onclick="document.getElementById('restoreFileLogin').click()" class="text-xs text-gray-400 hover:text-gray-600 flex items-center justify-center gap-1 mx-auto"><i class="ph ph-upload-simple"></i> Restaurar Backup</button><input type="file" id="restoreFileLogin" class="hidden" accept=".json" onchange="performRestore(this)"></div>
+                    <button onclick="forceCloudMode()" class="mt-4 w-full text-indigo-600 text-sm font-bold hover:underline border border-indigo-100 rounded py-2">Ir para Nuvem (Online)</button>
+                </div>
+                <div id="cloudLoginArea" class="hidden">
+                    <form id="loginFormCloud" class="space-y-4">
+                        <div><label class="block text-xs font-bold text-gray-500 uppercase mb-1">E-mail</label><input type="email" id="cloudEmail" class="w-full border p-3 rounded-lg outline-none focus:ring-2 focus:ring-blue-500" required></div>
+                        <div><label class="block text-xs font-bold text-gray-500 uppercase mb-1">Senha</label><input type="password" id="cloudPass" class="w-full border p-3 rounded-lg outline-none focus:ring-2 focus:ring-blue-500" required></div>
+                        <button type="submit" class="w-full bg-indigo-600 text-white font-bold py-3 rounded-xl hover:bg-indigo-700 transition shadow-lg flex justify-center gap-2">Entrar na Nuvem</button>
+                    </form>
+                    <div class="mt-4 text-center">
+                        <button type="button" onclick="createCloudAccount()" class="text-indigo-600 text-sm font-bold hover:underline">Criar conta na nuvem</button>
+                    </div>
+                    <div class="mt-6 pt-4 border-t text-center">
+                        <button type="button" onclick="forceLocalMode()" class="text-slate-500 text-sm font-bold hover:text-slate-700 flex items-center justify-center gap-2 mx-auto"><i class="ph ph-wifi-slash"></i> Usar Modo Offline (Local)</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div id="register-card" class="bg-white w-full max-w-lg rounded-2xl shadow-2xl overflow-hidden fade-in z-10 hidden p-6"><h1 class="text-xl font-bold mb-4 text-emerald-600">Criar Perfil</h1><form id="registerForm" class="space-y-4"><input type="text" id="regName" class="w-full border p-2 rounded" placeholder="Nome" required><div class="grid grid-cols-2 gap-2"><input type="text" id="regCPF" class="w-full border p-2 rounded" placeholder="CPF"><input type="date" id="regDob" class="w-full border p-2 rounded"></div><div class="bg-slate-50 p-3 rounded border space-y-2"><p class="text-[10px] uppercase font-bold text-slate-400">Segurança</p><input type="text" id="regMother" class="w-full border p-2 rounded" placeholder="Nome da Mãe" required><input type="text" id="regPets" class="w-full border p-2 rounded" placeholder="Nome dos Pets" required></div><input type="password" id="regPass" class="w-full border-2 border-emerald-100 p-2 rounded text-center tracking-widest" placeholder="Crie sua Senha" required><div class="flex gap-2"><button type="button" onclick="showLogin()" class="w-1/3 bg-gray-100 py-2 rounded">Voltar</button><button type="submit" class="w-2/3 bg-emerald-600 text-white font-bold py-2 rounded">Criar</button></div></form></div>
+        <div id="recovery-card" class="bg-white w-full max-w-md rounded-2xl shadow-2xl p-6 fade-in z-20 hidden"><h2 class="text-xl font-bold text-amber-500 mb-4">Recuperação</h2><div class="bg-amber-50 p-4 rounded mb-4 border border-amber-100"><p id="challengeQuestion" class="font-bold text-slate-700">...</p></div><input type="text" id="challengeAnswer" class="w-full border p-2 rounded mb-4" placeholder="Resposta..."><div id="newPassArea" class="hidden space-y-3 pt-4 border-t"><input type="password" id="resetPass" class="w-full border p-2 rounded" placeholder="Nova Senha"><button type="button" onclick="saveResetPass()" class="w-full bg-emerald-600 text-white font-bold py-2 rounded">Salvar</button></div><div id="challengeButtons" class="flex gap-2"><button type="button" onclick="showLogin()" class="w-1/2 bg-gray-100 py-2 rounded">Cancelar</button><button type="button" onclick="verifyChallenge()" class="w-1/2 bg-amber-500 text-white font-bold py-2 rounded">Verificar</button></div></div>
+    </div>
+
+    <!-- APP SCREEN -->
+    <div id="app-screen" class="hidden flex-col min-h-screen bg-slate-50">
+        <div class="bg-white border-b sticky top-0 z-40 shadow-sm">
+            <div class="max-w-7xl mx-auto px-4 py-3 flex justify-between items-center">
+                <div class="flex items-center gap-3">
+                    <div id="appIconBg" class="bg-slate-900 text-white p-2 rounded-lg transition-colors"><i class="ph ph-briefcase text-2xl"></i></div>
+                    <div>
+                        <h1 class="font-bold text-lg leading-tight flex items-center gap-2">Gestor V35 <span id="cloudBadge" class="hidden text-[10px] bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded-full border border-indigo-200">Online</span></h1>
+                        <p class="text-xs text-gray-500"><span id="displayUserName" class="font-bold text-blue-600">...</span></p>
+                    </div>
+                </div>
+                <!-- Filtros de Data -->
+                <div class="flex items-center gap-2 bg-slate-100 p-1.5 rounded-lg border border-slate-200">
+                    <input type="date" id="mainDateFilter" class="bg-white text-sm font-bold text-slate-700 border border-slate-200 rounded px-2 py-1 outline-none" onchange="onDateChange()" title="Selecionar Data">
+                    <button onclick="setToday()" class="bg-white text-slate-600 border border-slate-200 px-3 py-1 rounded text-xs font-bold hover:bg-slate-50 transition flex items-center gap-1"><i class="ph ph-calendar-today"></i> Hoje</button>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button onclick="openSettingsModal()" class="p-2 rounded-full hover:bg-slate-100" title="Config"><i class="ph ph-gear text-xl"></i></button>
+                    <button onclick="logout()" class="ml-2 text-red-500 hover:bg-red-50 p-2 rounded-full"><i class="ph ph-sign-out text-xl"></i></button>
+                </div>
+            </div>
+            <div class="max-w-7xl mx-auto px-4 flex gap-2 text-sm mt-1 overflow-x-auto">
+                <button onclick="switchTab('dashboard')" id="tab-dashboard" class="tab-btn active pb-3 whitespace-nowrap">Fluxo de Caixa</button>
+                <button onclick="switchTab('sales-day')" id="tab-sales-day" class="tab-btn pb-3 flex items-center gap-1 whitespace-nowrap"><i class="ph ph-shopping-cart"></i> Vendas do Dia</button>
+                <button onclick="switchTab('graphs')" id="tab-graphs" class="tab-btn pb-3 flex items-center gap-1 whitespace-nowrap"><i class="ph ph-chart-pie-slice"></i> Gráficos</button>
+                <button onclick="switchTab('annual')" id="tab-annual" class="tab-btn pb-3 flex items-center gap-1 whitespace-nowrap"><i class="ph ph-chart-line-up"></i> Anual</button>
+                <button onclick="switchTab('taxes')" id="tab-taxes" class="tab-btn pb-3 flex items-center gap-1 whitespace-nowrap text-rose-600"><i class="ph ph-receipt"></i> Impostômetro</button>
+            </div>
+        </div>
+
+        <main class="max-w-7xl mx-auto px-4 py-6 flex-grow w-full">
+            <!-- DASHBOARD -->
+            <div id="view-dashboard" class="space-y-6 fade-in">
+                <!-- Banner Contexto -->
+                <div id="context-banner" class="hidden p-3 rounded-lg border-l-4 text-sm font-bold flex items-center gap-2 shadow-sm transition-all"></div>
+                
+                <div class="flex justify-end gap-2 mb-4"><button onclick="openImportModal()" class="bg-indigo-600 text-white px-4 py-2 rounded-full font-bold text-sm shadow flex items-center gap-2 hover:bg-indigo-700"><i class="ph ph-receipt"></i> Fatura</button><button onclick="openAIReport()" class="sparkle-btn px-4 py-2 rounded-full font-bold text-sm shadow flex items-center gap-2"><i class="ph ph-sparkle"></i> IA</button></div>
+                
+                <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+                    <div class="bg-white p-4 rounded-xl shadow border-l-4 border-gray-400">
+                        <p class="text-xs text-gray-500 font-bold uppercase">Saldo Anterior</p>
+                        <p class="text-xl font-bold text-gray-700" id="kpi-prev-balance">R$ 0,00</p>
+                        <p class="text-[10px] text-gray-400">Acumulado até mês passado</p>
+                    </div>
+                    <div class="bg-white p-4 rounded-xl shadow border-l-4 border-blue-500">
+                        <p class="text-xs text-gray-400 font-bold uppercase">Entradas (Mês)</p>
+                        <p class="text-xl font-bold text-slate-800" id="kpi-income">R$ 0,00</p>
+                    </div>
+                    <div class="bg-white p-4 rounded-xl shadow border-l-4 border-rose-500">
+                        <p class="text-xs text-gray-400 font-bold uppercase">Saídas (Mês)</p>
+                        <p class="text-xl font-bold text-slate-800" id="kpi-expense">R$ 0,00</p>
+                    </div>
+                    <div class="bg-white p-4 rounded-xl shadow border-l-4 border-emerald-500">
+                        <p class="text-xs text-gray-400 font-bold uppercase">Saldo Atual</p>
+                        <p class="text-xl font-bold text-emerald-600" id="kpi-balance">R$ 0,00</p>
+                        <p class="text-[10px] text-gray-400">Caixa Final Acumulado</p>
+                    </div>
+                </div>
+                
+                <div class="bg-white rounded-xl shadow overflow-hidden">
+                    <div class="px-6 py-4 border-b bg-gray-50 flex justify-between items-center bg-slate-50">
+                        <h3 class="font-bold text-gray-700 flex items-center gap-2" id="listTitle"><i class="ph ph-list-dashes"></i> Lançamentos</h3>
+                        <button onclick="openTransactionModal()" class="text-xs bg-slate-900 text-white px-4 py-2 rounded hover:bg-slate-700 font-bold">+ Novo</button>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="min-w-full text-sm text-left">
+                            <thead class="text-gray-400 border-b">
+                                <tr>
+                                    <th class="px-6 py-3">Data</th>
+                                    <th class="px-6 py-3">Entidade</th>
+                                    <th class="px-6 py-3">Descrição</th>
+                                    <th class="px-6 py-3 text-right">Valor Líq.</th>
+                                    <th class="px-6 py-3 text-center">Ação</th>
+                                </tr>
+                            </thead>
+                            <tbody id="list-transactions" class="divide-y"></tbody>
+                        </table>
+                    </div>
+                    <div id="empty-dash" class="text-center py-10 text-gray-400 hidden">Nenhum lançamento neste dia.</div>
+                </div>
+            </div>
+
+            <!-- SALES DAY TAB -->
+            <div id="view-sales-day" class="space-y-6 fade-in hidden"></div>
+
+            <!-- ANNUAL TAB -->
+            <div id="view-annual" class="space-y-6 fade-in hidden">
+                <div class="bg-white p-4 rounded-xl border-l-4 border-indigo-500 mb-4">
+                    <h2 class="text-lg font-bold text-slate-800">Visão Anual (Comparativo)</h2>
+                    <p class="text-sm text-gray-500">Comparação direta de Entradas vs Saídas.</p>
+                </div>
+                <div class="bg-white p-6 rounded-xl shadow mb-6">
+                    <h3 class="font-bold text-gray-700 mb-4">Fluxo Anual</h3>
+                    <div class="chart-container"><canvas id="annualChart"></canvas></div>
+                </div>
+                <div class="bg-white rounded-xl shadow overflow-hidden">
+                    <table class="min-w-full text-sm text-left">
+                        <thead class="bg-slate-50 text-gray-500 font-bold">
+                            <tr>
+                                <th class="px-6 py-3">Mês</th>
+                                <th class="px-6 py-3 text-right text-blue-600">Entradas</th>
+                                <th class="px-6 py-3 text-right text-rose-600">Saídas</th>
+                                <th class="px-6 py-3 text-right text-emerald-600">Saldo</th>
+                            </tr>
+                        </thead>
+                        <tbody id="annual-table-body" class="divide-y"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- GRAPHS TAB -->
+            <div id="view-graphs" class="space-y-6 fade-in hidden">
+                 <div class="bg-white p-4 rounded-xl border-l-4 border-indigo-500 mb-4">
+                    <h2 class="text-lg font-bold text-slate-800">Análise Gráfica (Mês)</h2>
+                    <p class="text-sm text-gray-500">Visualização acumulada do mês selecionado.</p>
+                </div>
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    <div class="bg-white p-6 rounded-xl shadow"><h3 class="font-bold text-gray-700 mb-4">Fluxo Diário (Entradas vs Saídas)</h3><div class="chart-container"><canvas id="mainChart"></canvas></div></div>
+                    <div class="bg-white p-6 rounded-xl shadow"><h3 class="font-bold text-gray-700 mb-4">Absorção da Receita</h3><div class="chart-container"><canvas id="pieChart"></canvas></div></div>
+                </div>
+            </div>
+
+            <!-- IMPOSTÔMETRO (PJ Only) -->
+            <div id="view-taxes" class="space-y-6 fade-in hidden">
+                <div class="bg-rose-50 border border-rose-200 p-4 rounded-xl flex justify-between items-center">
+                    <div class="flex items-center gap-3"><i class="ph ph-receipt text-rose-600 text-xl"></i><div><h3 class="font-bold text-rose-900">Contabilidade PJ</h3><p class="text-xs text-rose-700">Vendas brutas declaráveis (Pix/Cartão) - Mês.</p></div></div>
+                    <div class="flex gap-2">
+                        <button onclick="exportTaxesToCSV()" class="bg-emerald-600 text-white px-4 py-2 rounded-lg text-sm font-bold flex items-center gap-2 hover:bg-emerald-700 shadow-lg transition transform active:scale-95"><i class="ph ph-microsoft-excel-logo"></i> Exportar CSV</button>
+                        <button onclick="copyTaxesReport()" class="bg-rose-600 text-white px-4 py-2 rounded-lg text-sm font-bold flex items-center gap-2 hover:bg-rose-700 shadow-lg transition transform active:scale-95"><i class="ph ph-copy"></i> Copiar Texto</button>
+                    </div>
+                </div>
+                <div id="taxes-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                    <!-- Cards inseridos via JS -->
+                </div>
+            </div>
+        </main>
+        <button onclick="openTransactionModal()" class="md:hidden fixed bottom-6 right-6 bg-slate-900 text-white w-14 h-14 rounded-full shadow-2xl z-50 flex items-center justify-center hover:scale-110 transition"><i class="ph ph-plus text-2xl"></i></button>
+    </div>
+
+    <!-- MODALS -->
+    <div id="cloudConfigModal" class="modal opacity-0 pointer-events-none fixed inset-0 z-[90] flex items-center justify-center p-4"><div class="absolute inset-0 bg-slate-900/80 backdrop-blur-sm" onclick="closeModal('cloudConfigModal')"></div><div class="relative bg-white w-full max-w-lg rounded-2xl shadow-2xl p-6"><h3 class="font-bold text-xl text-slate-800 mb-2">Configurar Nuvem (Firebase)</h3><p class="text-xs text-gray-500 mb-2">Cole aqui o código do Firebase (pode ser o texto inteiro que o sistema limpa):</p><textarea id="firebaseConfigInput" class="w-full h-40 border-2 border-slate-200 rounded-xl p-3 text-xs font-mono resize-none" placeholder='Ex: { "apiKey": ... }'></textarea><button onclick="saveCloudConfig()" class="w-full bg-indigo-600 text-white font-bold py-3 rounded-xl mt-4">Salvar e Conectar</button></div></div>
+    <div id="settingsModal" class="modal opacity-0 pointer-events-none fixed inset-0 z-[80] flex items-center justify-center p-4">
+        <div class="absolute inset-0 bg-slate-900/70 backdrop-blur-sm" onclick="closeModal('settingsModal')"></div>
+        <div class="relative bg-white w-full max-w-md rounded-2xl shadow-2xl p-6 overflow-hidden flex flex-col max-h-[90vh]">
+            <h3 class="font-bold text-lg text-slate-800 mb-4 flex items-center gap-2"><i class="ph ph-gear"></i> Configurações</h3>
+            <div class="overflow-y-auto space-y-4 pr-2">
+                <div class="bg-blue-50 border border-blue-100 p-4 rounded-xl mb-4">
+                    <h4 class="text-xs font-bold text-blue-800 uppercase mb-2 flex justify-between items-center">Maquininhas <button onclick="openMachineModal()" class="text-[10px] bg-blue-200 px-2 py-1 rounded hover:bg-blue-300 transition">+ Add</button></h4>
+                    <div id="machinesList" class="space-y-2 text-xs"></div>
+                </div>
+                
+                <!-- NEW: Category Manager -->
+                <div class="bg-rose-50 border border-rose-100 p-4 rounded-xl mb-4">
+                    <h4 class="text-xs font-bold text-rose-800 uppercase mb-2">Categorias de Despesa</h4>
+                    <div class="flex gap-2 mb-2">
+                        <input type="text" id="newCatInput" class="w-full border p-1 rounded text-xs" placeholder="Nova categoria...">
+                        <button onclick="addSettingsCat()" class="bg-rose-600 text-white px-3 py-1 rounded text-xs font-bold hover:bg-rose-700">Add</button>
+                    </div>
+                    <div id="categoriesList" class="space-y-1 text-xs max-h-32 overflow-y-auto"></div>
+                </div>
+
+                <div class="bg-indigo-50 border border-indigo-100 p-4 rounded-xl mb-4"><h4 class="text-xs font-bold text-indigo-800 uppercase mb-2">IA (Google Gemini)</h4><input type="password" id="apiKeyInput" class="w-full border p-2 rounded bg-white mb-2 text-sm" placeholder="Cole sua API Key aqui..."><button onclick="saveApiKey()" class="w-full bg-indigo-600 text-white text-xs font-bold py-2 rounded">Salvar API Key</button></div>
+                <div id="backupArea" class="bg-emerald-50 border border-emerald-100 p-4 rounded-xl"><h4 class="text-xs font-bold text-emerald-800 uppercase mb-2">Backup</h4><div class="flex gap-2"><button onclick="exportData()" class="w-1/2 bg-emerald-600 text-white text-xs font-bold py-2 rounded">Baixar</button><button onclick="document.getElementById('restoreFileSettings').click()" class="w-1/2 bg-emerald-100 text-emerald-700 text-xs font-bold py-2 rounded">Restaurar</button><input type="file" id="restoreFileSettings" class="hidden" accept=".json" onchange="performRestore(this)"></div></div>
+            </div>
+            <button onclick="closeModal('settingsModal')" class="w-full bg-gray-100 text-slate-600 font-bold py-2 rounded mt-4">Fechar</button>
+        </div>
+    </div>
+    
+    <!-- Machine Modal -->
+    <div id="machineModal" class="modal opacity-0 pointer-events-none fixed inset-0 z-[85] flex items-center justify-center p-4">
+        <div class="absolute inset-0 bg-slate-900/70 backdrop-blur-sm" onclick="closeModal('machineModal')"></div>
+        <div class="relative bg-white w-full max-w-sm rounded-2xl shadow-2xl p-6 overflow-y-auto max-h-[85vh]">
+            <h3 class="font-bold text-lg text-slate-800 mb-4">Nova Máquina</h3>
+            <form id="machineForm" class="space-y-3">
+                <input type="text" id="machName" class="w-full border p-2 rounded text-sm" placeholder="Nome (ex: Stone)" required>
+                <div class="grid grid-cols-2 gap-2">
+                    <div><label class="text-[10px] font-bold text-slate-500">Débito Geral %</label><input type="number" step="0.01" id="rateDebit" class="w-full border p-2 rounded text-sm" placeholder="0.00"></div>
+                    <div><label class="text-[10px] font-bold text-slate-500">Pix %</label><input type="number" step="0.01" id="ratePix" class="w-full border p-2 rounded text-sm" placeholder="0.00"></div>
+                </div>
+                
+                <!-- Brand Section -->
+                <div class="bg-slate-50 p-3 rounded-lg border border-slate-200">
+                    <p class="text-[10px] font-bold text-slate-500 uppercase mb-2">Bandeiras Específicas</p>
+                    <div class="grid grid-cols-4 gap-1 mb-2 items-end">
+                        <div class="col-span-4"><input type="text" id="newBrandName" class="w-full border p-1 rounded text-xs" placeholder="Nome Bandeira (ex: Visa)"></div>
+                        <div><input type="number" step="0.01" id="newBrandDebit" class="w-full border p-1 rounded text-xs" placeholder="% Deb"></div>
+                        <div><input type="number" step="0.01" id="newBrandVista" class="w-full border p-1 rounded text-xs" placeholder="% Vis"></div>
+                        <div><input type="number" step="0.01" id="newBrandParc" class="w-full border p-1 rounded text-xs" placeholder="% Par"></div>
+                        <button type="button" onclick="addTempBrand()" class="bg-blue-600 text-white rounded text-xs font-bold h-[26px] flex items-center justify-center">+</button>
+                    </div>
+                    <ul id="tempBrandList" class="space-y-1 max-h-24 overflow-y-auto"></ul>
+                </div>
+
+                <button type="submit" class="w-full bg-blue-600 text-white font-bold py-2 rounded">Salvar Máquina</button>
+            </form>
+        </div>
+    </div>
+
+    <div id="transactionModal" class="modal opacity-0 pointer-events-none fixed inset-0 z-50 flex items-center justify-center p-4"><div class="absolute inset-0 bg-slate-900/70 backdrop-blur-sm" onclick="closeModal('transactionModal')"></div><div class="relative bg-white w-full max-w-lg rounded-2xl shadow-2xl max-h-[90vh] overflow-y-auto" id="modalContent"><div id="modalHeader" class="bg-slate-50 px-6 py-4 border-b flex justify-between items-center sticky top-0 z-10 transition-colors duration-300"><h3 class="font-bold text-gray-800" id="modalTitle">Novo Lançamento</h3><button onclick="closeModal('transactionModal')"><i class="ph ph-x text-xl"></i></button></div><form id="transForm" class="p-6 space-y-4"><input type="hidden" id="editId"><div class="flex justify-center gap-4 mb-4"><label class="cursor-pointer flex-1"><input type="radio" name="type" value="income" class="peer sr-only" onchange="toggleFormType()" checked><div class="text-center py-3 rounded-xl border-2 border-emerald-100 peer-checked:bg-emerald-50 peer-checked:border-emerald-500 peer-checked:text-emerald-700 font-bold text-gray-400 transition hover:bg-gray-50">GANHO</div></label><label class="cursor-pointer flex-1"><input type="radio" name="type" value="expense" class="peer sr-only" onchange="toggleFormType()"><div class="text-center py-3 rounded-xl border-2 border-rose-100 peer-checked:bg-rose-50 peer-checked:border-rose-500 peer-checked:text-rose-700 font-bold text-gray-400 transition hover:bg-gray-50">DESPESA</div></label></div><div class="relative"><label class="text-xs font-bold text-slate-500">Descrição</label><div class="flex gap-2"><input type="text" id="desc" class="w-full border p-2 rounded focus:ring-2 focus:ring-blue-500 outline-none" placeholder="Ex: Venda, Aluguel..." required><button type="button" onclick="suggestCategory()" class="sparkle-btn p-2 rounded text-xs font-bold whitespace-nowrap flex items-center gap-1" title="IA"><i class="ph ph-magic-wand"></i> Auto</button></div></div>
+    
+    <!-- Payment Method for Expense -->
+    <div id="expenseMethodArea" class="hidden"><label class="text-xs font-bold text-slate-500">Forma de Pagamento</label><select id="expenseMethod" class="w-full border p-2 rounded bg-white text-sm"><option value="Dinheiro">Dinheiro</option><option value="Pix">Pix</option><option value="Debito">Débito</option><option value="Credito">Crédito</option><option value="Boleto">Boleto</option></select></div>
+
+    <div id="stdVal"><label class="text-xs font-bold text-slate-500">Valor</label><input type="number" step="0.01" id="amount" class="w-full border p-2 rounded focus:ring-2 focus:ring-blue-500 outline-none" placeholder="R$"></div><div id="pjSalesVal" class="hidden space-y-3 bg-blue-50 p-4 rounded-xl border border-blue-200"><h4 class="text-sm font-bold text-blue-800 border-b border-blue-200 pb-1 mb-2">Venda PJ</h4><div><label class="text-xs font-bold text-blue-700">Máquina</label><select id="pjMachineSelect" class="w-full border p-2 rounded bg-white text-sm font-bold text-slate-700" onchange="updatePjRates()"><option value="">Manual</option></select></div><div><label class="text-xs font-bold text-blue-700">Pagamento</label><select id="pjMethod" class="w-full border p-2 rounded bg-white text-sm" onchange="updatePjRates()"><option value="Pix">Pix</option><option value="Dinheiro">Dinheiro</option><option value="Debito">Debito</option><option value="Credito Vista">Crédito Vista</option><option value="Credito Parc">Crédito Parc</option></select></div><div id="pjBrandArea" class="hidden"><label class="text-xs font-bold text-purple-700">Bandeira</label><select id="pjBrandSelect" class="w-full border p-2 rounded bg-white text-sm font-bold text-purple-700" onchange="updatePjRates()"></select></div><div class="grid grid-cols-2 gap-4"><div><label class="text-xs font-bold text-slate-600">Bruto</label><input type="number" step="0.01" id="pjGross" class="w-full border p-2 rounded bg-white" placeholder="R$" oninput="calcPjNet()"></div><div><label class="text-xs font-bold text-rose-500">Taxa %</label><input type="number" step="0.01" id="pjFee" class="w-full border p-2 rounded bg-white text-rose-600" placeholder="%" oninput="calcPjNet()"></div></div><div class="bg-white p-2 rounded border border-emerald-200 flex justify-between items-center"><span class="text-xs font-bold text-emerald-700">Líquido:</span><input type="number" step="0.01" id="pjNet" class="font-bold text-lg text-emerald-600 bg-transparent border-b border-emerald-200 w-32 outline-none" placeholder="0.00"></div></div><div class="grid grid-cols-2 gap-4"><div><label class="text-xs font-bold text-slate-500">Data</label><input type="date" id="date" class="w-full border p-2 rounded" required></div><div><label class="text-xs font-bold text-slate-500">Categoria</label><select id="category" class="w-full border p-2 rounded bg-white"></select></div></div><button type="submit" id="saveBtn" class="w-full bg-slate-900 text-white font-bold py-3 rounded hover:bg-slate-800 transition">Salvar</button></form></div></div>
+    <div id="securityModal" class="modal opacity-0 pointer-events-none fixed inset-0 z-[70] flex items-center justify-center p-4"><div class="absolute inset-0 bg-slate-900/80 backdrop-blur-sm" onclick="closeModal('securityModal')"></div><div class="relative bg-white w-full max-w-sm rounded-2xl shadow-2xl p-6 text-center"><div class="w-12 h-12 bg-amber-100 rounded-full flex items-center justify-center mx-auto mb-3 text-amber-600"><i class="ph ph-lock-key text-2xl"></i></div><h3 class="font-bold text-lg text-slate-800 mb-1" id="securityActionTitle">Confirmação</h3><p class="text-xs text-gray-500 mb-4">Esta ação requer autorização de gerente.</p><input type="password" id="securityPass" class="w-full border-2 border-amber-200 p-3 rounded-xl text-center text-lg mb-4 focus:border-amber-500 outline-none" placeholder="Senha"><div class="flex gap-2"><button onclick="closeModal('securityModal')" class="w-1/2 bg-gray-100 font-bold py-2 rounded">Cancelar</button><button onclick="confirmSecurityAction()" class="w-1/2 bg-amber-500 text-white font-bold py-2 rounded hover:bg-amber-600">Confirmar</button></div></div></div>
+
+    <script>
+        // --- VARIABLES ---
+        const STORAGE_USERS='fin_users_v35', STORAGE_DATA_PREFIX='fin_data_v35_', STORAGE_API_KEY='fin_gemini_key', STORAGE_FB_CONFIG='fin_fb_config', STORAGE_MACHINES='fin_machines_v35', STORAGE_EXP_CATS='fin_exp_cats_v35';
+        let users = [], currentUser = null, currentData = [], machines = [], charts = {};
+        let uiState = { tab: 'dashboard', entity: 'pj', viewMode: 'day' }, isCloudActive = false, db = null, auth = null;
+        let recoveryTarget = null, recoveryAnswer = null, pendingAction = null, pendingImportData = [];
+        let tempBrands = [];
+        
+        // Default categories if none in storage
+        let expenseCats = ['Fornecedores', 'Salário Funcionários', 'FGTS', 'INSS', 'Impostos', 'Cartão de Crédito', 'Energia Elétrica', 'Parcela Veículo', 'Empréstimo/Parcela PJ', 'Contador', 'Mercado/Copa', 'Prolabore', 'Aluguel', 'Internet', 'Manutenção', 'Outros'];
+        
+        const categories = { 
+            income: ['Vendas','Serviços','Empréstimos'], 
+            expense: expenseCats // Will be updated on init
+        };
+        let safetyTimer = null;
+
+        // --- HELPER FUNCTIONS ---
+        function fmt(v){return v.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}
+        function showToast(msg,type='success'){const t=document.createElement('div');t.className=`toast ${type}`;t.innerHTML=msg;document.getElementById('toast-container').appendChild(t);setTimeout(()=>t.remove(),3000)}
+        
+        function showLoading(show){
+            const o=document.getElementById('loading-overlay'),b=document.getElementById('force-unlock-btn'),t=document.getElementById('loading-text');
+            if(o){
+                if(show){
+                    o.classList.remove('hidden');
+                    if(t) t.innerText="Iniciando...";
+                    if(b) b.classList.add('hidden');
+                    if(safetyTimer) clearTimeout(safetyTimer);
+                    safetyTimer=setTimeout(()=>{
+                         if(getComputedStyle(o).display!=='none'){
+                            if(t)t.innerText="Demorando...";
+                            if(b)b.classList.remove('hidden');
+                         }
+                    }, 5000);
+                }else{
+                    o.classList.add('hidden');
+                    if(safetyTimer) clearTimeout(safetyTimer);
+                }
+            }
+        }
+        function forceUnlock(){const o=document.getElementById('loading-overlay');if(o)o.classList.add('hidden');if(document.getElementById('app-screen').classList.contains('hidden'))document.getElementById('auth-screen').classList.remove('hidden')}
+
+        // --- GLOBAL UI FUNCTIONS ---
+        window.openModal = function(id){const el=document.getElementById(id); if(el){el.classList.remove('opacity-0','pointer-events-none');document.body.classList.add('modal-active')}};
+        window.closeModal = function(id){const el=document.getElementById(id); if(el){el.classList.add('opacity-0','pointer-events-none');document.body.classList.remove('modal-active')}};
+        window.openSettingsModal = function(){ renderSettingsCats(); openModal('settingsModal'); };
+        window.openImportModal = function(){openModal('importModal')};
+        window.openCloudConfig = function(){openModal('cloudConfigModal');const input = document.getElementById('firebaseConfigInput'); if(input) input.value=localStorage.getItem(STORAGE_FB_CONFIG)||''}
+        
+        window.toggleCloudMode = function(a){
+            const indicator = document.getElementById('cloud-indicator');
+            const badge = document.getElementById('cloudBadge');
+            const iconBg = document.getElementById('appIconBg');
+            if(indicator && badge && iconBg){
+                if(a){ indicator.classList.remove('hidden'); badge.classList.remove('hidden'); iconBg.classList.replace('bg-slate-900','bg-indigo-600'); } 
+                else { indicator.classList.add('hidden'); badge.classList.add('hidden'); iconBg.classList.replace('bg-indigo-600','bg-slate-900'); }
+            }
+        };
+
+        window.switchTab = function(t){
+            ['dashboard','graphs','sales-day','taxes','annual'].forEach(x=>{ const el=document.getElementById('view-'+x); if(el) el.classList.add('hidden'); });
+            const view = document.getElementById('view-'+t); if(view) view.classList.remove('hidden');
+            
+            document.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active'));
+            const btn = document.getElementById('tab-'+t);
+            if(btn) btn.classList.add('active');
+            
+            uiState.tab=t;
+            updateUI();
+            if(t === 'graphs') setTimeout(()=>updateUI(), 100);
+            if(t === 'annual') renderAnnualTab();
+        }
+        
+        function setToday() {
+            const elDate = document.getElementById('mainDateFilter');
+            if(elDate) { elDate.value = new Date().toISOString().split('T')[0]; updateUI(); }
+        }
+        function onDateChange() { updateUI(); }
+
+        // --- CATEGORY MANAGEMENT ---
+        window.renderSettingsCats = function() {
+            const list = document.getElementById('categoriesList');
+            if(!list) return;
+            list.innerHTML = '';
+            expenseCats.forEach((cat, index) => {
+                list.innerHTML += `<div class="flex justify-between items-center bg-white p-2 rounded border border-rose-100">
+                    <span class="text-slate-700 font-medium">${cat}</span>
+                    <button onclick="delSettingsCat(${index})" class="text-rose-500 hover:text-rose-700"><i class="ph ph-trash"></i></button>
+                </div>`;
+            });
+        };
+
+        window.addSettingsCat = function() {
+            const input = document.getElementById('newCatInput');
+            const val = input.value.trim();
+            if(val) {
+                expenseCats.push(val);
+                saveCategories();
+                input.value = '';
+                renderSettingsCats();
+                showToast("Categoria adicionada!");
+            }
+        };
+
+        window.delSettingsCat = function(index) {
+            if(confirm("Excluir esta categoria?")) {
+                expenseCats.splice(index, 1);
+                saveCategories();
+                renderSettingsCats();
+            }
+        };
+
+        window.saveCategories = function() {
+            localStorage.setItem(STORAGE_EXP_CATS, JSON.stringify(expenseCats));
+            categories.expense = expenseCats; // Update runtime object
+            if(isCloudActive && currentUser) {
+                 db.collection('users').doc(currentUser.id).set({settings:{expenseCats: expenseCats}},{merge:true});
+            }
+        };
+        
+        window.loadCategories = function() {
+            const stored = localStorage.getItem(STORAGE_EXP_CATS);
+            if(stored) {
+                expenseCats = JSON.parse(stored);
+                categories.expense = expenseCats;
+            }
+        };
+
+
+        // --- AUTH/DATA ACCESS FUNCTIONS ---
+        window.saveCloudConfig = function(){
+            let v = document.getElementById('firebaseConfigInput').value.trim();
+            if(v.includes('=')) v = v.split('=')[1];
+            if(v.endsWith(';')) v = v.slice(0, -1);
+            v = v.trim();
+            if(!v){ localStorage.removeItem(STORAGE_FB_CONFIG); location.reload(); return; }
+            try{ const json = JSON.parse(v); localStorage.setItem(STORAGE_FB_CONFIG, JSON.stringify(json)); alert("Configuração Salva! Recarregando..."); location.reload(); }catch(e){ alert("JSON Inválido!"); }
+        };
+
+        window.saveApiKey = function(){const k=document.getElementById('apiKeyInput').value.trim();if(k){localStorage.setItem(STORAGE_API_KEY,k);if(isCloudActive&&currentUser){db.collection('users').doc(currentUser.id).set({settings:{apiKey:k}},{merge:true})}showToast("API Key Salva!");closeModal('settingsModal')}};
+        
+        window.forceLocalMode = function() { localStorage.setItem('force_local_mode', 'true'); isCloudActive = false; location.reload(); };
+        window.forceCloudMode = function() { localStorage.removeItem('force_local_mode'); location.reload(); };
+        
+        window.createCloudAccount = function(){const e=document.getElementById('cloudEmail').value,p=document.getElementById('cloudPass').value;if(!e||!p){showToast("Preencha","error");return}showLoading(true);auth.createUserWithEmailAndPassword(e,p).then(u=>{currentUser={id:u.user.uid,name:e.split('@')[0],pass:'cloud'};enterApp()}).catch(e=>{showLoading(false);showToast(e.message,"error")})};
+
+        window.showAuthScreen = function(cloud){ 
+            const authScreen = document.getElementById('auth-screen');
+            const loginCard = document.getElementById('login-card');
+            const localArea = document.getElementById('localLoginArea');
+            const cloudArea = document.getElementById('cloudLoginArea');
+            const loginTitle = document.getElementById('loginTitle');
+            const loginSubtitle = document.getElementById('loginSubtitle');
+            if(authScreen) authScreen.classList.remove('hidden');
+            if(loginCard) loginCard.classList.remove('hidden');
+            if(cloud){ if(localArea) localArea.classList.add('hidden'); if(cloudArea) cloudArea.classList.remove('hidden'); if(loginTitle) loginTitle.innerText="Login Nuvem"; if(loginSubtitle) loginSubtitle.innerText="Conectado"; }
+            else{ if(localArea) localArea.classList.remove('hidden'); if(cloudArea) cloudArea.classList.add('hidden'); if(loginTitle) loginTitle.innerText="Login Local"; if(loginSubtitle) loginSubtitle.innerText="Offline"; const s=document.getElementById('userSelect'); if(s){ s.innerHTML=''; users.forEach(u=>{const o=document.createElement('option');o.value=u.id;o.innerText=u.name;s.appendChild(o)})}} 
+        };
+
+        window.showLogin = function(){if(isCloudActive)return;document.getElementById('login-card').classList.remove('hidden');document.getElementById('register-card').classList.add('hidden');document.getElementById('recovery-card').classList.add('hidden');const s=document.getElementById('userSelect');if(s){s.innerHTML='';users.forEach(u=>{const o=document.createElement('option');o.value=u.id;o.innerText=u.name;s.appendChild(o)})}};
+        window.showRegister = function(){if(isCloudActive)return;document.getElementById('login-card').classList.add('hidden');document.getElementById('register-card').classList.remove('hidden')};
+        window.showRecovery = function(){if(isCloudActive)return;const uid=parseInt(document.getElementById('userSelect').value);if(!uid)return;recoveryTarget=users.find(u=>u.id===uid);document.getElementById('login-card').classList.add('hidden');document.getElementById('recovery-card').classList.remove('hidden');document.getElementById('newPassArea').classList.add('hidden');document.getElementById('challengeButtons').classList.remove('hidden');document.getElementById('challengeAnswer').value='';const t=['mother','pets','cpf'][Math.floor(Math.random()*3)];const q=document.getElementById('challengeQuestion');if(t==='mother'){q.innerText="Nome da Mãe?";recoveryAnswer=recoveryTarget.mother}else if(t==='pets'){q.innerText="Nomes dos Pets?";recoveryAnswer=recoveryTarget.pets}else{q.innerText="3 Primeiros dígitos do CPF?";recoveryAnswer=recoveryTarget.cpf.replace(/\D/g,'').substring(0,3)}};
+        window.verifyChallenge = function(){if(document.getElementById('challengeAnswer').value.toLowerCase().trim()===recoveryAnswer.toLowerCase().trim()){document.getElementById('newPassArea').classList.remove('hidden');document.getElementById('challengeButtons').classList.add('hidden')}else showToast("Incorreto","error")};
+        window.saveResetPass = function(){recoveryTarget.pass=document.getElementById('resetPass').value;localStorage.setItem(STORAGE_USERS,JSON.stringify(users));showToast("Senha alterada!");showLogin()};
+        window.logout = function(){if(isCloudActive&&auth)auth.signOut();currentUser=null;document.getElementById('app-screen').classList.add('hidden');document.getElementById('app-screen').classList.remove('flex');document.getElementById('auth-screen').classList.remove('hidden');if(!isCloudActive)showLogin()};
+        
+        window.requestDelete = function(id){
+             if(confirm("Deseja realmente excluir este lançamento?")) {
+                 if(isCloudActive) saveData({id:id},'delete');
+                 else {
+                     // Fix: String comparison to avoid type mismatch issues
+                     currentData=currentData.filter(t=>String(t.id)!==String(id));
+                     saveData(null,'delete');
+                 }
+             }
+        };
+        
+        window.requestEdit = function(id){ openTransactionModal(id); };
+        window.confirmSecurityAction = function(){const p=isCloudActive?true:(document.getElementById('securityPass').value===currentUser.pass);if(p){closeModal('securityModal');if(pendingAction.type==='delete'){if(isCloudActive)saveData({id:pendingAction.id},'delete');else{currentData=currentData.filter(t=>t.id!==pendingAction.id);saveData(null,'delete')}}else if(pendingAction.type==='edit'){openTransactionModal(pendingAction.id)}}else showToast("Senha Incorreta!","error")};
+
+        window.openMachineModal = function(){ tempBrands = []; document.getElementById('tempBrandList').innerHTML = ''; document.getElementById('machineForm').reset(); openModal('machineModal'); };
+        window.addTempBrand = function() { const name = document.getElementById('newBrandName').value.trim(); const rateDebit = parseFloat(document.getElementById('newBrandDebit').value) || 0; const rateVista = parseFloat(document.getElementById('newBrandVista').value) || 0; const rateParc = parseFloat(document.getElementById('newBrandParc').value) || 0; if(!name) return; tempBrands.push({name, rateDebit, rateVista, rateParc}); renderTempBrands(); document.getElementById('newBrandName').value = ''; document.getElementById('newBrandDebit').value = ''; document.getElementById('newBrandVista').value = ''; document.getElementById('newBrandParc').value = ''; };
+        window.renderTempBrands = function() { const l = document.getElementById('tempBrandList'); if(!l) return; l.innerHTML = ''; tempBrands.forEach((b, i) => { l.innerHTML += `<li class="flex justify-between items-center bg-white p-1 rounded text-xs border"><span class="font-bold text-gray-700">${b.name}</span> <span class="text-gray-500">D: ${b.rateDebit}% | V: ${b.rateVista}% | P: ${b.rateParc}%</span> <button type="button" onclick="removeTempBrand(${i})" class="text-red-500 font-bold">x</button></li>`; }); };
+        window.removeTempBrand = function(i) { tempBrands.splice(i, 1); renderTempBrands(); };
+        window.deleteMachine = function(i){ if(confirm("Apagar?")){ machines.splice(i,1); saveMachines(); } };
+        window.loadMachines = function() { const m = localStorage.getItem(STORAGE_MACHINES); machines = m ? JSON.parse(m) : []; renderMachinesList(); };
+        window.saveMachines = function() { localStorage.setItem(STORAGE_MACHINES, JSON.stringify(machines)); renderMachinesList(); if(isCloudActive&&currentUser){ db.collection('users').doc(currentUser.id).set({settings:{machines}},{merge:true}) } };
+        window.renderMachinesList = function() { const l=document.getElementById('machinesList'); if(l) l.innerHTML=''; if(machines.length===0 && l) l.innerHTML='<p class="text-xs text-blue-400 italic">Nenhuma.</p>'; else machines.forEach((m,i)=>{ if(l) l.innerHTML+=`<div class="bg-white p-2 rounded border text-xs flex justify-between items-center"><span><strong>${m.name}</strong> (${m.brands ? m.brands.length : 0} bandeiras)</span> <button onclick="deleteMachine(${i})" class="text-red-500"><i class="ph ph-trash"></i></button></div>`; }); const s=document.getElementById('pjMachineSelect'); if(s) { s.innerHTML='<option value="">Manual</option>'; machines.forEach((m,i)=>{ const o=document.createElement('option'); o.value=i; o.innerText=m.name; s.appendChild(o); }); } };
+
+        window.toggleFormType = function(){
+            const checkedType = document.querySelector('input[name="type"]:checked');
+            if(!checkedType) return;
+            const t = checkedType.value;
+            const s=document.getElementById('stdVal'),p=document.getElementById('pjSalesVal'), em=document.getElementById('expenseMethodArea');
+            if(s) s.classList.add('hidden'); if(p) p.classList.add('hidden'); if(em) em.classList.add('hidden');
+            
+            const amountInput = document.getElementById('amount'); 
+            if(amountInput) amountInput.required = false; 
+            
+            const c=document.getElementById('category');
+            if(c){ c.innerHTML=''; categories[t].forEach(x=>{const o=document.createElement('option');o.innerText=x;c.appendChild(o)}); }
+            
+            const h=document.getElementById('modalHeader');
+
+            if(t==='income'){ 
+                if(p) p.classList.remove('hidden'); 
+                if(h) h.className="px-6 py-4 border-b flex justify-between items-center sticky top-0 z-10 bg-blue-50 border-blue-200";
+            }
+            else if (t==='expense'){ 
+                if(s) s.classList.remove('hidden'); 
+                if(em) em.classList.remove('hidden'); // Show Payment Method for Expense
+                if(amountInput) amountInput.required = true; 
+                if(h) h.className="px-6 py-4 border-b flex justify-between items-center sticky top-0 z-10 bg-rose-50 border-rose-200";
+            }
+        };
+        window.calcPjNet = function(){const g=parseFloat(document.getElementById('pjGross').value)||0;const r=parseFloat(document.getElementById('pjFee').value)||0;const n=g-(g*(r/100));const netInput = document.getElementById('pjNet'); if(netInput) netInput.value=n.toFixed(2); return n};
+        
+        window.updatePjRates = function() {
+            const idx = document.getElementById('pjMachineSelect').value;
+            const method = document.getElementById('pjMethod').value;
+            const feeInput = document.getElementById('pjFee');
+            const brandArea = document.getElementById('pjBrandArea');
+            const brandSelect = document.getElementById('pjBrandSelect');
+            if(brandArea) brandArea.classList.add('hidden');
+            if(idx==="" || !machines[idx]) { if(feeInput) feeInput.value=0; calcPjNet(); return; }
+            const m = machines[idx];
+            let r = 0;
+            if(method==='Pix') { r=m.pix; } 
+            else if(method==='Debito' || method==='Credito Vista' || method==='Credito Parc') {
+                if(m.brands && m.brands.length > 0) {
+                    if(brandArea) brandArea.classList.remove('hidden');
+                     const currentBrandVal = brandSelect ? brandSelect.value : '';
+                     if(brandSelect) {
+                        brandSelect.innerHTML = '<option value="">Selecione a Bandeira</option>';
+                        m.brands.forEach((b, i) => { const opt = document.createElement('option'); opt.value = i; opt.innerText = b.name; brandSelect.appendChild(opt); });
+                        brandSelect.value = currentBrandVal;
+                     }
+                     const bIdx = brandSelect ? brandSelect.value : '';
+                     if(bIdx !== "") {
+                         const b = m.brands[bIdx];
+                         if (method === 'Debito') r = b.rateDebit; else if (method === 'Credito Vista') r = b.rateVista; else r = b.rateParc; 
+                     } else { r = 0; }
+                } else {
+                    if (method === 'Debito') r = m.debit; else if (method === 'Credito Vista') r = (m.credit1 || 0); else r = (m.creditParc || 0); 
+                }
+            } else { r = 0; }
+            if(feeInput) feeInput.value = r; calcPjNet();
+        };
+        
+        window.onTransFormSubmit = function(e) {
+            e.preventDefault();
+            const eid=document.getElementById('editId').value;
+            const type=document.querySelector('input[name="type"]:checked').value;
+            const entity='pj';
+            let amt = 0, method = null, gross = 0, fee = 0, machName = null, brandName = null;
+            let category = document.getElementById('category').value;
+            let desc = document.getElementById('desc').value;
+            let date = document.getElementById('date').value;
+
+            if(type==='income'){
+                gross=parseFloat(document.getElementById('pjGross').value)||0;
+                fee=parseFloat(document.getElementById('pjFee').value)||0;
+                amt = parseFloat(document.getElementById('pjNet').value)||0; 
+                method=document.getElementById('pjMethod').value;
+                const mIdx=document.getElementById('pjMachineSelect').value;
+                machName=mIdx!==""?machines[mIdx].name:'Manual';
+                const bIdx = document.getElementById('pjBrandSelect') ? document.getElementById('pjBrandSelect').value : '';
+                if(bIdx !== "" && machines[mIdx] && machines[mIdx].brands && machines[mIdx].brands[bIdx]) {
+                     brandName = machines[mIdx].brands[bIdx].name;
+                }
+            } else {
+                 amt = parseFloat(document.getElementById('amount').value)||0;
+                 // Capture Expense Method
+                 if(type === 'expense') {
+                     method = document.getElementById('expenseMethod').value;
+                 }
+            }
+            const nid=eid?eid:(isCloudActive?Date.now().toString():String(Date.now()));
+            const ni={id:nid,entity,type,desc,date,category,amount:amt,method,grossAmount:gross,feePercent:fee,machineName:machName,brandName:brandName};
+            if(isCloudActive){saveData(ni,'save')}else{
+                if(eid){const idx=currentData.findIndex(t=>t.id==eid);if(idx!==-1)currentData[idx]=ni}else{currentData.push(ni)}
+                saveData(null,'save');
+            }
+            closeModal('transactionModal');
+        };
+
+        window.exportData = function() { if(!confirm("Baixar backup?")) return; const b = { users: users, data: {}, apiKey: localStorage.getItem(STORAGE_API_KEY), machines: localStorage.getItem(STORAGE_MACHINES), expenseCats: expenseCats }; users.forEach(u => b.data[u.id] = localStorage.getItem(STORAGE_DATA_PREFIX + u.id)); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(b)], {type: "application/json"})); a.download = `backup_gestor_${new Date().toISOString().split('T')[0]}.json`; a.click(); showToast("Backup baixado!"); };
+        window.performRestore = function(input) { const f = input.files[0]; if(!f) return; const r = new FileReader(); r.onload = e => { try { const b = JSON.parse(e.target.result); if(!b.users || !b.data) throw new Error("Inválido"); if(!b.apiKey) b.apiKey = ""; if(!confirm("Restaurar backup?")) return; localStorage.setItem(STORAGE_USERS, JSON.stringify(b.users)); Object.keys(b.data).forEach(id => localStorage.setItem(STORAGE_DATA_PREFIX+id, b.data[id])); if(b.apiKey) localStorage.setItem(STORAGE_API_KEY, b.apiKey); if(b.machines) localStorage.setItem(STORAGE_MACHINES, b.machines); if(b.expenseCats) { localStorage.setItem(STORAGE_EXP_CATS, JSON.stringify(b.expenseCats)); } alert("Sucesso!"); location.reload(); } catch(err) { alert("Erro no arquivo."); } }; r.readAsText(f); };
+
+        window.openTransactionModal = function(editId=null){
+            const h=document.getElementById('modalHeader');
+            document.getElementById('editId').value=editId||'';
+            
+            if(editId){
+                // EDIT MODE - Safe Find
+                const i = currentData.find(t => String(t.id) === String(editId)); 
+                if(!i) return;
+                
+                document.getElementById('modalTitle').innerText="Editar";
+                document.getElementById('desc').value=i.desc;
+                document.getElementById('date').value=i.date;
+                
+                const typeInput = document.querySelector(`input[name="type"][value="${i.type}"]`);
+                if(typeInput) typeInput.checked=true;
+                
+                toggleFormType();
+                
+                if(i.type==='income'){
+                    document.getElementById('pjMethod').value = i.method;
+                    document.getElementById('pjGross').value = i.grossAmount;
+                    document.getElementById('pjFee').value = i.feePercent;
+                    document.getElementById('pjNet').value = i.amount; 
+                    
+                    const machSelect = document.getElementById('pjMachineSelect');
+                    for(let opt of machSelect.options){
+                        if(opt.text === i.machineName) machSelect.value = opt.value;
+                    }
+                    updatePjRates();
+                    if(i.brandName) {
+                        const brandSelect = document.getElementById('pjBrandSelect');
+                        for(let opt of brandSelect.options){
+                            if(opt.text === i.brandName) brandSelect.value = opt.value;
+                        }
+                    }
+
+                } else {
+                    document.getElementById('amount').value=i.amount;
+                    // Pre-fill expense method if exists
+                    if(i.type === 'expense' && i.method) {
+                         document.getElementById('expenseMethod').value = i.method;
+                    }
+                }
+                
+                // Set Category with delay to ensure list is populated
+                setTimeout(()=>{document.getElementById('category').value=i.category}, 50);
+                
+            } else {
+                // NEW MODE
+                document.getElementById('modalTitle').innerText="Novo";
+                document.getElementById('transForm').reset();
+                document.getElementById('date').value=new Date().toISOString().split('T')[0];
+                document.querySelector(`input[name="type"][value="income"]`).checked=true;
+                toggleFormType();
+            }
+            openModal('transactionModal');
+        };
+
+        window.suggestCategory = async function(){const d=document.getElementById('desc').value;if(!d)return;const res=await callGemini(`Analise "${d}". Classifique: income/expense. Categoria de ${JSON.stringify(categories)}. JSON: {"type":"...", "category":"..."}`);if(res){const j=JSON.parse(res.replace(/```json/g,'').replace(/```/g,'').trim());document.querySelector(`input[name="type"][value="${j.type}"]`).checked=true;toggleFormType();setTimeout(()=>{const s=document.getElementById('category');for(let i=0;i<s.options.length;i++)if(s.options[i].value.toLowerCase()===j.category.toLowerCase())s.selectedIndex=i},100)}};
+        window.openAIReport = async function(){openModal('aiReportModal');document.getElementById('aiReportContent').innerHTML='<p>Gerando...</p>';const res=await callGemini(`Analise estes dados de ${currentUser.name}: ${JSON.stringify(currentData.map(t=>({t:t.type,c:t.category,v:t.amount||t.initial})))}. Relatório Markdown curto.`);document.getElementById('aiReportContent').innerHTML=res?marked.parse(res):'Erro.'};
+        
+        window.exportTaxesToCSV = function() {
+            const dateInput = document.getElementById('mainDateFilter').value;
+            const monthVal = dateInput.slice(0, 7);
+            const sales = currentData.filter(t => t.entity === 'pj' && t.type === 'income' && t.date.startsWith(monthVal) && t.method !== 'Dinheiro');
+            if(sales.length === 0) { showToast("Nada para exportar", "error"); return; }
+            let csvContent = "data:text/csv;charset=utf-8,";
+            csvContent += "Data,Maquina,Metodo,Bandeira,Valor Bruto,Valor Liquido\n";
+            sales.forEach(t => {
+                const row = [ t.date, t.machineName || "Manual", t.method, t.brandName || "-", (t.grossAmount || t.amount).toFixed(2).replace('.',','), t.amount.toFixed(2).replace('.',',') ].join(",");
+                csvContent += row + "\n";
+            });
+            const encodedUri = encodeURI(csvContent);
+            const link = document.createElement("a");
+            link.setAttribute("href", encodedUri);
+            link.setAttribute("download", `impostos_${monthVal}.csv`);
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        };
+        window.copyTaxesReport = function() {
+            const dateInput = document.getElementById('mainDateFilter').value;
+            const monthVal = dateInput.slice(0, 7);
+            let text = `RELATÓRIO FISCAL - ${monthVal.split('-').reverse().join('/')}\nEmpresa: ${currentUser.name}\n-----------------------------\n`;
+            const sales = currentData.filter(t => t.entity === 'pj' && t.type === 'income' && t.date.startsWith(monthVal));
+            const machineGroups = {};
+            sales.forEach(t => {
+                 if (t.method === 'Dinheiro') return;
+                const mName = t.machineName || 'Outros';
+                if(!machineGroups[mName]) machineGroups[mName] = {};
+                const method = t.method || 'Geral';
+                machineGroups[mName][method] = (machineGroups[mName][method] || 0) + (t.grossAmount || t.amount);
+            });
+            let grandTotal = 0;
+            Object.keys(machineGroups).forEach(mName => {
+                text += `\n[MÁQUINA: ${mName}]\n`;
+                let totalM = 0;
+                Object.keys(machineGroups[mName]).forEach(meth => {
+                    const val = machineGroups[mName][meth];
+                    totalM += val;
+                    text += `- ${meth}: ${fmt(val)}\n`;
+                });
+                text += `>> Total Máquina: ${fmt(totalM)}\n`;
+                grandTotal += totalM;
+            });
+            text += `\n=============================\nTOTAL GERAL BRUTO (S/ DINHEIRO): ${fmt(grandTotal)}`;
+            const textArea = document.createElement("textarea");
+            textArea.value = text; textArea.style.top = "0"; textArea.style.left = "0"; textArea.style.position = "fixed";
+            document.body.appendChild(textArea); textArea.focus(); textArea.select();
+            try { document.execCommand('copy'); showToast("Relatório Copiado!"); } catch (err) { showToast("Erro ao copiar", "error"); }
+            document.body.removeChild(textArea);
+        };
+
+        window.initLocal = function(){ 
+            const u=localStorage.getItem(STORAGE_USERS); 
+            if(u){ users=JSON.parse(u); showAuthScreen(false); }
+            else{ 
+                const registerCard = document.getElementById('register-card');
+                const authScreen = document.getElementById('auth-screen');
+                if(registerCard) registerCard.classList.remove('hidden');
+                if(authScreen) authScreen.classList.remove('hidden'); 
+            } 
+            showLoading(false); 
+        };
+
+        window.renderSalesDay = function() {
+            const container = document.getElementById('view-sales-day');
+            if(!container) return;
+            container.innerHTML = '';
+
+            const elDate = document.getElementById('mainDateFilter');
+            const dateInput = elDate ? elDate.value : new Date().toISOString().split('T')[0];
+            const dateText = dateInput.split('-').reverse().join('/');
+
+            // Header
+            container.innerHTML += `<div class="bg-white p-4 rounded-xl border-l-4 border-purple-500 mb-4 shadow-sm flex justify-between items-center"><div><h2 class="text-lg font-bold text-slate-800">Vendas do Dia: ${dateText}</h2><p class="text-sm text-gray-500">Detalhamento por máquina e forma de pagamento.</p></div><button onclick="window.print()" class="text-gray-400 hover:text-gray-600"><i class="ph ph-printer text-xl"></i></button></div>`;
+
+            const sales = currentData.filter(t => t.entity === 'pj' && t.type === 'income' && t.date === dateInput);
+
+            if (sales.length === 0) {
+                container.innerHTML += '<div class="text-center py-10 text-gray-400">Nenhuma venda registrada neste dia.</div>';
+                return;
+            }
+
+            // Calculate Totals
+            let totalDayGross = 0;
+            let totalDayNet = 0;
+            const groups = { 'Dinheiro': { gross: 0, net: 0, methods: {} } };
+
+            sales.forEach(t => {
+                const gross = t.grossAmount || t.amount; // Use Gross if available, fallback to amount (net)
+                const net = t.amount;
+                
+                totalDayGross += gross;
+                totalDayNet += net;
+
+                let groupName = 'Dinheiro';
+                if (t.method !== 'Dinheiro') {
+                    groupName = t.machineName || 'Manual/Outros';
+                }
+
+                if (!groups[groupName]) {
+                    groups[groupName] = { gross: 0, net: 0, methods: {} };
+                }
+
+                groups[groupName].gross += gross;
+                groups[groupName].net += net;
+
+                const methodKey = t.method;
+                if (!groups[groupName].methods[methodKey]) {
+                    groups[groupName].methods[methodKey] = 0;
+                }
+                // We sum NET values for specific methods usually, as that's what enters the account.
+                groups[groupName].methods[methodKey] += net;
+            });
+
+            // Render Total Card (Expanded with Gross/Net)
+            container.innerHTML += `
+                <div class="grid grid-cols-2 gap-4 mb-6">
+                    <div class="bg-gradient-to-r from-slate-700 to-slate-800 rounded-2xl p-6 text-white shadow-lg text-center">
+                        <p class="text-xs opacity-70 uppercase tracking-widest">Total Bruto (Dia)</p>
+                        <p class="text-3xl font-bold mt-1">${fmt(totalDayGross)}</p>
+                    </div>
+                    <div class="bg-gradient-to-r from-emerald-600 to-emerald-800 rounded-2xl p-6 text-white shadow-lg text-center">
+                        <p class="text-xs opacity-70 uppercase tracking-widest">Total Líquido (Dia)</p>
+                        <p class="text-3xl font-bold mt-1">${fmt(totalDayNet)}</p>
+                    </div>
+                </div>`;
+
+            // Render Cards Grid
+            let cardsHtml = '<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">';
+            
+            // Dinheiro Card (if exists)
+            if (groups['Dinheiro'].net > 0) {
+                cardsHtml += `
+                <div class="bg-white p-5 rounded-xl shadow border border-emerald-100">
+                    <div class="flex justify-between items-center mb-3 border-b pb-2">
+                        <h3 class="font-bold text-emerald-700 flex items-center gap-2"><i class="ph ph-money text-lg"></i> Dinheiro</h3>
+                        <div class="text-right">
+                            <span class="block text-lg font-bold text-emerald-600">${fmt(groups['Dinheiro'].net)}</span>
+                        </div>
+                    </div>
+                    <div class="text-sm text-gray-500">Pagamento em Espécie</div>
+                </div>`;
+                delete groups['Dinheiro']; // Remove to iterate others
+            }
+
+            // Machine Cards
+            Object.keys(groups).forEach(name => {
+                const g = groups[name];
+                let methodsList = '';
+                Object.keys(g.methods).forEach(m => {
+                    methodsList += `<li class="flex justify-between py-1 border-b border-gray-50 last:border-0"><span class="text-slate-600">${m}</span> <span class="font-bold text-slate-800">${fmt(g.methods[m])}</span></li>`;
+                });
+
+                cardsHtml += `
+                <div class="bg-white p-5 rounded-xl shadow border border-indigo-50 hover:shadow-md transition">
+                    <div class="flex justify-between items-center mb-3 border-b pb-2">
+                        <h3 class="font-bold text-indigo-700 flex items-center gap-2 truncate max-w-[120px]" title="${name}"><i class="ph ph-credit-card text-lg"></i> ${name}</h3>
+                        <div class="text-right">
+                            <span class="block text-xs text-gray-400">Bruto: ${fmt(g.gross)}</span>
+                            <span class="block text-lg font-bold text-indigo-600">${fmt(g.net)}</span>
+                        </div>
+                    </div>
+                    <ul class="text-sm space-y-1">${methodsList}</ul>
+                </div>`;
+            });
+
+            cardsHtml += '</div>';
+            container.innerHTML += cardsHtml;
+        };
+
+        window.renderAnnualTab = function() {
+            const container = document.getElementById('view-annual');
+            if(!container) return;
+            
+            const elDate = document.getElementById('mainDateFilter');
+            const year = elDate ? elDate.value.split('-')[0] : new Date().getFullYear();
+
+            // Populate Table
+            const tbody = document.getElementById('annual-table-body');
+            if(tbody) {
+                tbody.innerHTML = '';
+                const months = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+                
+                const annualData = Array(12).fill(0).map(() => ({ inc: 0, exp: 0 }));
+
+                currentData.forEach(t => {
+                    if (t.date.startsWith(year)) {
+                        const mIndex = parseInt(t.date.split('-')[1]) - 1;
+                        if (t.type === 'income') annualData[mIndex].inc += t.amount;
+                        if (t.type === 'expense') annualData[mIndex].exp += t.amount;
+                    }
+                });
+
+                annualData.forEach((d, i) => {
+                    const balance = d.inc - d.exp;
+                    const rowClass = balance >= 0 ? 'text-emerald-600' : 'text-rose-600';
+                    tbody.innerHTML += `
+                        <tr class="hover:bg-slate-50 border-b border-slate-100 last:border-0 transition">
+                            <td class="px-6 py-3 font-bold text-slate-700">${months[i]}</td>
+                            <td class="px-6 py-3 text-right text-blue-600 font-mono">${fmt(d.inc)}</td>
+                            <td class="px-6 py-3 text-right text-rose-600 font-mono">${fmt(d.exp)}</td>
+                            <td class="px-6 py-3 text-right font-bold ${rowClass} font-mono">${fmt(balance)}</td>
+                        </tr>
+                    `;
+                });
+
+                // Render Chart
+                const ctx = document.getElementById('annualChart');
+                if(ctx) {
+                    // Destroy old chart instance stored in 'charts' object if exists
+                    if(charts.annual) charts.annual.destroy();
+
+                    charts.annual = new Chart(ctx, {
+                        type: 'bar',
+                        data: {
+                            labels: months,
+                            datasets: [
+                                {
+                                    label: 'Entradas',
+                                    data: annualData.map(d => d.inc),
+                                    backgroundColor: '#2563EB',
+                                    borderRadius: 4,
+                                    barPercentage: 0.6,
+                                    categoryPercentage: 0.8
+                                },
+                                {
+                                    label: 'Saídas',
+                                    data: annualData.map(d => d.exp),
+                                    backgroundColor: '#F43F5E',
+                                    borderRadius: 4,
+                                    barPercentage: 0.6,
+                                    categoryPercentage: 0.8
+                                }
+                            ]
+                        },
+                        options: {
+                            responsive: true,
+                            maintainAspectRatio: false,
+                            scales: {
+                                y: { beginAtZero: true, grid: { color: '#f3f4f6' } },
+                                x: { grid: { display: false } }
+                            },
+                            plugins: {
+                                legend: { display: true, position: 'top' },
+                                tooltip: {
+                                    callbacks: {
+                                        label: function(context) {
+                                            let label = context.dataset.label || '';
+                                            if (label) { label += ': '; }
+                                            if (context.parsed.y !== null) { label += fmt(context.parsed.y); }
+                                            return label;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    });
+                }
+            }
+        };
+
+        window.renderTaxes = function() {
+            const grid = document.getElementById('taxes-grid'); if(!grid) return; grid.innerHTML = '';
+            const elDate = document.getElementById('mainDateFilter');
+            if(!elDate) return;
+            const monthVal = elDate.value ? elDate.value.slice(0, 7) : '';
+            const sales = currentData.filter(t => t.entity === 'pj' && t.type === 'income' && t.date.startsWith(monthVal));
+            if(sales.length === 0) { grid.innerHTML = '<p class="text-slate-400 col-span-3 text-center">Sem vendas neste mês.</p>'; return; }
+            const machineGroups = {};
+            sales.forEach(t => {
+                if (t.method === 'Dinheiro') return;
+                const mName = t.machineName || 'Outros';
+                if(!machineGroups[mName]) machineGroups[mName] = {};
+                const method = t.method || 'Geral';
+                if(!machineGroups[mName][method]) machineGroups[mName][method] = 0;
+                machineGroups[mName][method] += (t.grossAmount || t.amount);
+            });
+            Object.keys(machineGroups).forEach(mName => {
+                let listItems = ''; let total = 0;
+                Object.keys(machineGroups[mName]).forEach(meth => {
+                    const val = machineGroups[mName][meth]; total += val;
+                    listItems += `<li class="flex justify-between border-b border-slate-100 py-1 last:border-0"><span>${meth}</span> <span class="font-bold text-slate-700">${fmt(val)}</span></li>`;
+                });
+                let html = `<div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200 hover:shadow-md transition"><h4 class="font-bold text-slate-800 border-b pb-3 mb-3 flex items-center gap-2"><div class="bg-indigo-100 p-1.5 rounded-lg text-indigo-600"><i class="ph ph-credit-card"></i></div>${mName}</h4><ul class="text-xs space-y-1 text-slate-600 mb-4">${listItems}</ul><div class="pt-3 border-t-2 border-dashed border-slate-100 flex justify-between text-sm font-bold text-indigo-700"><span>TOTAL</span> <span>${fmt(total)}</span></div></div>`;
+                grid.innerHTML += html;
+            });
+        };
+
+        window.enterApp = function(){
+            document.getElementById('auth-screen').classList.add('hidden');
+            document.getElementById('app-screen').classList.remove('hidden');
+            document.getElementById('app-screen').classList.add('flex');
+            document.getElementById('displayUserName').innerText=currentUser.name;
+            if(!isCloudActive)updateUI();
+            else loadData();
+        };
+
+        window.loadData = async function() {
+            showLoading(true);
+            if (isCloudActive) {
+                try {
+                    db.collection('users').doc(currentUser.id).onSnapshot(doc => {
+                        if(doc.exists && doc.data().settings) {
+                            if(doc.data().settings.apiKey) { localStorage.setItem(STORAGE_API_KEY, doc.data().settings.apiKey); const apiInput = document.getElementById('apiKeyInput'); if(apiInput) apiInput.value=doc.data().settings.apiKey; }
+                            if(doc.data().settings.machines) { machines = doc.data().settings.machines; renderMachinesList(); } 
+                            if(doc.data().settings.expenseCats) { expenseCats = doc.data().settings.expenseCats; categories.expense = expenseCats; }
+                        }
+                    });
+                    db.collection('users').doc(currentUser.id).collection('transactions').onSnapshot(s=>{ currentData=[]; s.forEach(d=>{const x=d.data(); x.amount=parseFloat(x.amount)||0;x.grossAmount=parseFloat(x.grossAmount)||0;currentData.push({...x,id:d.id})}); updateUI(); showLoading(false); }, e=>{console.error(e);showLoading(false)});
+                } catch(e){console.error(e);showLoading(false)}
+            } else {
+                const l=localStorage.getItem(STORAGE_DATA_PREFIX+currentUser.id); currentData=l?JSON.parse(l):[]; updateUI(); showLoading(false);
+            }
+        };
+        
+        window.saveData = function(item, action='save'){
+            showLoading(true);
+            if(action === 'save') { const btn = document.getElementById('saveBtn'); if(btn) { btn.disabled = true; btn.innerText = "Salvando..."; } }
+            try{
+                if(isCloudActive){
+                    if(!db) throw new Error("Banco off");
+                    const p = action==='delete' ? db.collection('users').doc(currentUser.id).collection('transactions').doc(String(item.id)).delete() : db.collection('users').doc(currentUser.id).collection('transactions').doc(String(item.id)).set(item);
+                    p.then(()=>{ showToast(action==='delete'?"Apagado":"Salvo"); showLoading(false); const btn = document.getElementById('saveBtn'); if(btn) { btn.disabled = false; btn.innerText = "Salvar"; }
+                    }).catch(e=>{ showToast("Erro","error");showLoading(false); const btn = document.getElementById('saveBtn'); if(btn) { btn.disabled = false; btn.innerText = "Salvar"; } });
+                } else {
+                    localStorage.setItem(STORAGE_DATA_PREFIX+currentUser.id, JSON.stringify(currentData)); updateUI(); showToast("Salvo Local"); showLoading(false);
+                    const btn = document.getElementById('saveBtn'); if(btn) { btn.disabled = false; btn.innerText = "Salvar"; }
+                }
+            } catch(e){ showLoading(false);alert(e.message); const btn = document.getElementById('saveBtn'); if(btn) { btn.disabled = false; btn.innerText = "Salvar"; } }
+        };
+
+        window.updateUI = function(){
+            const elDate = document.getElementById('mainDateFilter');
+            if(!elDate) return; 
+            const dateInput = elDate.value; 
+            const monthVal = dateInput.slice(0, 7); 
+            
+            const monthData = currentData.filter(t => t.entity === 'pj' && t.date.startsWith(monthVal));
+            const inc=monthData.filter(t=>t.type==='income').reduce((a,b)=>a+b.amount,0); 
+            const exp=monthData.filter(t=>t.type==='expense').reduce((a,b)=>a+b.amount,0); 
+            
+            // --- SALDO ANTERIOR (NOVO) ---
+            const startDateOfMonth = monthVal + "-01";
+            const prevData = currentData.filter(t => t.entity === 'pj' && t.date < startDateOfMonth);
+            const prevInc = prevData.filter(t => t.type === 'income').reduce((a,b)=>a+b.amount,0);
+            const prevExp = prevData.filter(t => t.type === 'expense').reduce((a,b)=>a+b.amount,0);
+            const prevBalance = prevInc - prevExp;
+
+            const currentBalance = prevBalance + (inc - exp);
+
+            const elPrev = document.getElementById('kpi-prev-balance'); if(elPrev) elPrev.innerText=fmt(prevBalance);
+            const elInc = document.getElementById('kpi-income'); if(elInc) elInc.innerText=fmt(inc); 
+            const elExp = document.getElementById('kpi-expense'); if(elExp) elExp.innerText=fmt(exp); 
+            const elBal = document.getElementById('kpi-balance'); if(elBal) elBal.innerText=fmt(currentBalance);
+            
+            if(elPrev) elPrev.className = prevBalance >= 0 ? "text-xl font-bold text-gray-700" : "text-xl font-bold text-red-600";
+            if(elBal) elBal.className = currentBalance >= 0 ? "text-2xl font-bold text-emerald-600" : "text-2xl font-bold text-red-600";
+
+            const dayData = currentData.filter(t => t.entity === 'pj' && t.date === dateInput);
+            const dateText = dateInput ? `Dia ${dateInput.split('-').reverse().join('/')}` : 'Hoje';
+            const banner=document.getElementById('context-banner');
+            if(banner) { banner.classList.remove('hidden'); banner.className="p-3 rounded-lg border-l-4 text-sm font-bold flex items-center gap-2 mb-4 bg-purple-50 border-purple-500 text-purple-700"; banner.innerHTML=`<i class="ph ph-briefcase"></i> Exibindo: ${dateText} (Lista) | Mês (Totais)`; }
+            
+            const listTitle = document.getElementById('listTitle');
+            if(listTitle && dateInput) listTitle.innerHTML = `<i class="ph ph-list-dashes"></i> Lançamentos de ${dateInput.split('-').reverse().join('/')}`;
+            
+            const tBody=document.getElementById('list-transactions'); 
+            const emptyDash = document.getElementById('empty-dash');
+
+            if(tBody) tBody.innerHTML='';
+            if(dayData.length === 0) { if(emptyDash) { emptyDash.classList.remove('hidden'); emptyDash.innerText = `Nenhum lançamento em ${dateInput ? dateInput.split('-').reverse().join('/') : ''}`; } }
+            else {
+                if(emptyDash) emptyDash.classList.add('hidden');
+                
+                const renderRow = (t) => {
+                     const col=t.type==='income'?'text-blue-600':(t.type==='expense'?'text-rose-600':'text-purple-600');
+                    let detail=t.desc; 
+                    if(t.method) detail+=` <span class="bg-blue-50 text-blue-600 px-1 rounded text-[10px] font-bold">[${t.method}${t.brandName ? ' / ' + t.brandName : ''}]</span>`;
+                    if(t.machineName) detail+=` <span class="text-xs text-gray-400">(${t.machineName})</span>`;
+                    
+                    const displayVal = t.amount;
+                    return `<tr class="hover:bg-slate-50 transition group">
+                        <td class="px-6 py-3 text-xs text-gray-500 font-mono">00:00</td>
+                        <td class="px-6 py-3 uppercase text-xs font-bold text-purple-600">PJ</td>
+                        <td class="px-6 py-3 font-medium text-sm text-slate-700">${detail}</td>
+                        <td class="px-6 py-3 text-right font-bold ${col}">${fmt(displayVal)}</td>
+                        <td class="px-6 py-3 text-center flex justify-center gap-2 opacity-100 transition-opacity">
+                            <button onclick="requestEdit('${t.id}')" class="text-blue-400 hover:text-blue-600 transition"><i class="ph ph-pencil-simple text-lg"></i></button>
+                            <button onclick="requestDelete('${t.id}')" class="text-red-400 hover:text-red-600 transition"><i class="ph ph-trash text-lg"></i></button>
+                        </td>
+                    </tr>`;
+                };
+
+                const incomes = dayData.filter(t => t.type === 'income');
+                if(incomes.length > 0){
+                    tBody.innerHTML += `<tr class="bg-blue-50/50"><td colspan="5" class="px-6 py-2 text-xs font-bold text-blue-700 uppercase tracking-wider border-b border-blue-100"><i class="ph ph-arrow-down-left"></i> Entradas</td></tr>`;
+                    incomes.forEach(t => tBody.innerHTML += renderRow(t));
+                }
+
+                const expenses = dayData.filter(t => t.type === 'expense');
+                if(expenses.length > 0){
+                    tBody.innerHTML += `<tr class="bg-rose-50/50"><td colspan="5" class="px-6 py-2 text-xs font-bold text-rose-700 uppercase tracking-wider border-b border-rose-100 mt-2"><i class="ph ph-arrow-up-right"></i> Saídas</td></tr>`;
+                    expenses.forEach(t => tBody.innerHTML += renderRow(t));
+                }
+            }
+            
+            if(uiState.tab==='taxes') renderTaxes(); 
+            if(uiState.tab==='sales-day') renderSalesDay();
+            if(uiState.tab==='annual') renderAnnualTab();
+            
+            renderCharts(monthData, monthVal); 
+        };
+
+        function renderCharts(data, yyyymm){
+            const cM = document.getElementById('mainChart'); const cP = document.getElementById('pieChart');
+            if(!cM || !cP || cM.offsetParent === null) return;
+            try {
+                const ctxMain=cM.getContext('2d'); const ctxPie=cP.getContext('2d');
+                if(charts.main)charts.main.destroy(); if(charts.pie)charts.pie.destroy();
+                const dim=new Date(yyyymm.split('-')[0],yyyymm.split('-')[1],0).getDate(); 
+                const labels=Array.from({length:dim},(_,i)=>(i+1).toString()); 
+                const inD=Array(dim).fill(0), expD=Array(dim).fill(0);
+                data.forEach(t=>{ const d=parseInt(t.date.split('-')[2])-1; if(d>=0&&d<dim){ if(t.type==='income')inD[d]+=t.amount; else if(t.type==='expense')expD[d]+=t.amount; } });
+                charts.main=new Chart(ctxMain,{type:'bar',data:{labels,datasets:[ {label:'Entrada',data:inD,backgroundColor:'#2563EB',borderRadius:3}, {label:'Saída',data:expD,backgroundColor:'#F43F5E',borderRadius:3} ]},options:{responsive:true,maintainAspectRatio:false,scales:{x:{grid:{display:false}},y:{beginAtZero:true}}}});
+
+                const incomeTotal = data.filter(t => t.type === 'income').reduce((a,b)=>a+b.amount,0);
+                const expenseItems = data.filter(t => t.type !== 'income').reduce((acc, t) => {
+                    const key = t.category;
+                    acc[key] = (acc[key] || 0) + t.amount; return acc;
+                }, {});
+                const expenseTotal = Object.values(expenseItems).reduce((a,b)=>a+b,0);
+                const profit = incomeTotal - expenseTotal;
+                let pieLabels = Object.keys(expenseItems); let pieData = Object.values(expenseItems);
+                let pieColors = ['#F43F5E','#FBBF24','#10B981','#60A5FA','#A78BFA','#C084FC','#F472B6']; 
+                if (profit > 0) { pieLabels.push('Saldo em Caixa'); pieData.push(profit); pieColors.push('#10B981'); }
+                const pieTotal = Math.max(incomeTotal, expenseTotal);
+
+                charts.pie=new Chart(ctxPie,{type:'doughnut',data:{labels:pieLabels,datasets:[{data:pieData,backgroundColor:pieColors.slice(0, pieLabels.length),borderWidth:0}]},
+                    options:{ responsive:true, maintainAspectRatio:false, plugins:{ legend:{position:'right',labels:{boxWidth:10,font:{size:10}}}, tooltip: { callbacks: { label: function(context) { let label = context.label || ''; if (label) { label += ': '; } if (context.parsed > 0) { const percentage = ((context.parsed / pieTotal) * 100).toFixed(1); label += fmt(context.parsed) + ' (' + percentage + '%)'; } return label; } } } } }
+                });
+            } catch(e) { console.warn("Chart skipped", e); }
+        }
+
+        // INIT
+        function init(){
+            showLoading(true); 
+            const t=document.getElementById('loading-text'); 
+            if(t) t.innerText="Iniciando...";
+            
+            $(document).ready(()=>{
+                $('#regCPF').mask('000.000.000-00');
+                const now = new Date();
+                const elDate = document.getElementById('mainDateFilter');
+                if(elDate) elDate.value = now.toISOString().split('T')[0];
+                
+                const embeddedConfig = { "apiKey": "AIzaSyB8g0x4kS13AxM_51tZd68X2bwTotWsvNo", "authDomain": "gestorfinanceiro-7492a.firebaseapp.com", "projectId": "gestorfinanceiro-7492a", "storageBucket": "gestorfinanceiro-7492a.firebasestorage.app", "messagingSenderId": "283302853478", "appId": "1:283302853478:web:ea91cd77c888460d45e6a7", "measurementId": "G-VY5SP535KG" };
+
+                let fbConfig = localStorage.getItem(STORAGE_FB_CONFIG);
+                if (!fbConfig || fbConfig.length < 20) { fbConfig = JSON.stringify(embeddedConfig); localStorage.setItem(STORAGE_FB_CONFIG, fbConfig); }
+                
+                if(fbConfig){ 
+                    try {
+                        const c=JSON.parse(fbConfig); firebase.initializeApp(c); db=firebase.firestore(); auth=firebase.auth();
+                        const connectionTimeout = setTimeout(() => { console.warn("Firebase timeout. Falling back to local."); isCloudActive = false; initLocal(); }, 5000);
+
+                        if(localStorage.getItem('force_local_mode') !== 'true') {
+                            isCloudActive=true; toggleCloudMode(true);
+                            auth.onAuthStateChanged(u=>{ 
+                                clearTimeout(connectionTimeout); 
+                                if(u){ currentUser={id:u.uid,name:u.email.split('@')[0],pass:'cloud'}; enterApp(); } else { showAuthScreen(true); showLoading(false); } 
+                            });
+                        } else { clearTimeout(connectionTimeout); initLocal(); }
+                    } catch(e) { console.error(e); isCloudActive=false; initLocal(); }
+                } else { initLocal(); }
+                
+                const dInput = document.getElementById('date');
+                if(dInput) dInput.value = new Date().toISOString().split('T')[0];
+                if(localStorage.getItem(STORAGE_API_KEY)) { const apiInput = document.getElementById('apiKeyInput'); if(apiInput) apiInput.value=localStorage.getItem(STORAGE_API_KEY); }
+                const m = localStorage.getItem(STORAGE_MACHINES); machines = m ? JSON.parse(m) : []; loadMachines(); uiState.entity = 'pj';
+                
+                // Load custom categories
+                loadCategories();
+
+                document.getElementById('transForm').addEventListener('submit', onTransFormSubmit);
+                document.getElementById('machineForm').addEventListener('submit', e=>{ e.preventDefault(); machines.push({ name:document.getElementById('machName').value, debit:parseFloat(document.getElementById('rateDebit').value)||0, pix:parseFloat(document.getElementById('ratePix').value)||0, brands: tempBrands }); saveMachines(); closeModal('machineModal'); });
+                document.getElementById('loginFormCloud').addEventListener('submit',e=>{e.preventDefault();showLoading(true);auth.signInWithEmailAndPassword(document.getElementById('cloudEmail').value,document.getElementById('cloudPass').value).then(u=>{currentUser={id:u.user.uid,name:u.user.email.split('@')[0],pass:'cloud'};enterApp()}).catch(e=>{showLoading(false);showToast(e.message,"error")})});
+                document.getElementById('loginFormLocal').addEventListener('submit',e=>{e.preventDefault();const u=users.find(x=>x.id==document.getElementById('userSelect').value);if(u&&u.pass===document.getElementById('loginPassLocal').value){currentUser=u;loadData();enterApp();document.getElementById('loginPassLocal').value=''}else showToast("Senha Errada","error")});
+                document.getElementById('registerForm').addEventListener('submit',e=>{e.preventDefault();const nu={id:Date.now(),name:document.getElementById('regName').value,cpf:document.getElementById('regCPF').value,dob:document.getElementById('regDob').value,mother:document.getElementById('regMother').value,pets:document.getElementById('regPets').value,pass:document.getElementById('regPass').value};users.push(nu);localStorage.setItem(STORAGE_USERS,JSON.stringify(users));localStorage.setItem(STORAGE_DATA_PREFIX+nu.id,JSON.stringify([]));showLogin()});
+            });
+        }
+
+        // Safe Trigger
+        window.onload = function() {
+            // Crash Protection
+            try { init(); } catch(e) { console.error(e); localStorage.removeItem(STORAGE_FB_CONFIG); alert("Erro crítico. Resetando..."); location.reload(); }
+        };
+    </script>
+</body>
+</html>
